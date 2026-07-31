@@ -1,7 +1,6 @@
 #include "DHTesp.h"
 #include "secret.h"
 #include <WiFi.h>
-#include <time.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 
@@ -15,7 +14,8 @@
 #define SOUND_VELOCITY  0.034
 #define MAX_DISTANCE    200
 #define LIMIAR_CM       80
-#define INTERVALO_MS    600000   
+#define INTERVALO_TEMP_MS       60000  
+#define INTERVALO_BANDWIDTH_MS  20000  
 
 // --------------- Constantes para simular tráfego ---------------
 #define SINTETICO_MIN_MS     5000    
@@ -25,26 +25,14 @@
 #define PICO_MAX_REQS        10
 #define PICO_INTERVALO_MS    300     
 
-// --------------- NTP ---------------
-#define NTP_SERVER  "pool.ntp.org"
-
 // --------------- Objetos e variáveis ---------------
 DHTesp dht;
 unsigned long ultimaLeituraTemp = 0;
+unsigned long ultimoEnvioBandwidth = 0;
 bool passagemAtiva = false;
 unsigned long bytesEnviados = 0;
 unsigned long bytesRecebidos = 0;
 unsigned long proximoEventoSintetico = 0;
-
-
-// Devolve hora no formato exemplo "2026-06-29 13:58:25"
-String horaAtual() {
-  struct tm timeinfo;
-  if (!getLocalTime(&timeinfo)) return "hora-desconhecida";
-  char buffer[20];
-  strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", &timeinfo);
-  return String(buffer);
-}
 
 void setup() {
   Serial.begin(115200);
@@ -56,17 +44,9 @@ void setup() {
   randomSeed(analogRead(A0));
   proximoEventoSintetico = millis() + random(SINTETICO_MIN_MS, SINTETICO_MAX_MS);
 
-  // --------------- Ligar ao WiFi---------------
+  // --------------- Ligar ao WiFi ---------------
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   while (WiFi.status() != WL_CONNECTED) delay(500);
-
-  // --------------- Sincronizar hora via NTP  ---------------
-  setenv("TZ", "WET0WEST,M3.5.0/1,M10.5.0", 1);
-  tzset();
-  configTime(3600, 0, NTP_SERVER);
-
-  struct tm timeinfo;
-  while (!getLocalTime(&timeinfo)) delay(500);
 }
 
 void loop() {
@@ -79,8 +59,7 @@ void loop() {
       passagemAtiva = true;
       Serial.print("[PASSAGEM] ");
       Serial.print(distancia);
-      Serial.print(" cm | ");
-      Serial.println(horaAtual());
+      Serial.println(" cm");
 
       enviarPassagens(distancia);
     }
@@ -88,8 +67,8 @@ void loop() {
     passagemAtiva = false;
   }
 
-  // --------------- Leitura de temp/humidade + bandwidth ---------------
-  if (agora - ultimaLeituraTemp >= INTERVALO_MS) {
+  // --------------- Leitura de temp/humidade---------------
+  if (agora - ultimaLeituraTemp >= INTERVALO_TEMP_MS) {
     ultimaLeituraTemp = agora;
 
     TempAndHumidity leitura;
@@ -102,12 +81,15 @@ void loop() {
     Serial.print(leitura.temperature);
     Serial.print(" °C | ");
     Serial.print(leitura.humidity);
-    Serial.print(" % | ");
-    Serial.println(horaAtual());
+    Serial.println(" %");
 
     enviarTemp(leitura.temperature, leitura.humidity);
+  }
 
-    // Envia o bandwidth acumulado desde o último envio, depois reseta
+  // --------------- Envio do bandwidth (20 em 20 seg) ---------------
+  if (agora - ultimoEnvioBandwidth >= INTERVALO_BANDWIDTH_MS) {
+    ultimoEnvioBandwidth = agora;
+
     enviarBandwidth(bytesEnviados, bytesRecebidos);
     bytesEnviados = 0;
     bytesRecebidos = 0;
@@ -117,10 +99,6 @@ void loop() {
   if (agora >= proximoEventoSintetico) {
     if (random(0, 100) < PROB_PICO) {
       int numReqs = random(PICO_MIN_REQS, PICO_MAX_REQS + 1);
-      Serial.print("SIMULADOR | PICO DE ");
-      Serial.print(numReqs);
-      Serial.println(" requisicoes");
-
       for (int i = 0; i < numReqs; i++) {
         simularEventoSintetico();
         delay(PICO_INTERVALO_MS);
@@ -164,14 +142,6 @@ void simularEventoSintetico() {
 
   bytesEnviados += pedido.length();
   bytesRecebidos += tamanhoResposta;
-
-  Serial.print("[SINTETICO] Evento gerado em ");
-  Serial.print(horaAtual());
-  Serial.print(" | enviado: ");
-  Serial.print(pedido.length());
-  Serial.print(" bytes | recebido (simulado): ");
-  Serial.print(tamanhoResposta);
-  Serial.println(" bytes");
 }
 
 //---enviar os dados em json
@@ -211,7 +181,7 @@ void enviarPassagens(float distancia) {
   http.end();
 }
 
-// Envia o bandwidth sintético acumulado
+// Envia o bandwidth 
 void enviarBandwidth(unsigned long enviados, unsigned long recebidos) {
   if (WiFi.status() != WL_CONNECTED) return;
   HTTPClient http;
