@@ -45,3 +45,5 @@ ESP32 (sensors) → PHP Backend + MySQL (storage) → Python Service (analysis/a
 - PHP + MySQL (backend & storage)
 - Python (data analysis / anomaly detection — pandas, scikit-learn)
 - JavaScript / Chart.js (dashboard visualization)
+
+## LEMBRETE ERRO NO SENSOR DE PASSAGENS APARTIR DO ID 100!
