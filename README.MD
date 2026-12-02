@@ -46,4 +46,52 @@ ESP32 (sensors) → PHP Backend + MySQL (storage) → Python Service (analysis/a
 - Python (data analysis / anomaly detection — pandas, scikit-learn)
 - JavaScript / Chart.js (dashboard visualization)
 
-## LEMBRETE ERRO NO SENSOR DE PASSAGENS APARTIR DO ID 100!
+## Project Structure
+
+```
+MonitR/
+├── sensor/          # ESP32 firmware (C++)
+│   ├── sensor.ino
+│   └── secret_example.h   # copy to secret.h and fill in WiFi / API settings
+├── Backend/
+│   └── api.php      # REST endpoint: POST stores readings, GET returns them
+└── dataset/         # data collected by the sensor node (CSV export of MySQL)
+    ├── temperatura_humidade.csv
+    ├── passagens.csv
+    └── bandwidth.csv
+```
+
+## Dataset
+
+Real data collected by the ESP32 node and exported from the MySQL database `monitr`.
+It is used to develop and test the Python anomaly detection service.
+
+| File | Rows | Columns | Sampling |
+|------|------|---------|----------|
+| `temperatura_humidade.csv` | 1 060 | `ID`, `temperatura` (°C), `humidade` (%), `created_at` | every 60 s |
+| `passagens.csv` | 1 029 | `ID`, `distancia` (cm), `created_at` | one row per detected passage (< 80 cm) |
+| `bandwidth.csv` | 3 173 | `id`, `bytes_enviados`, `bytes_recebidos`, `created_at` | every 20 s (bytes in that window) |
+
+**Collection period:** a short test on 2026-07-31, then continuous collection from 2026-08-26 14:23 to 2026-08-28 01:52 (~35 h).
+
+**Value ranges:**
+- Temperature: 21.6 – 23.8 °C (mean 23.0 °C)
+- Humidity: 54.3 – 76.9 % (mean 62.3 %)
+- Bandwidth: 0 – 40 477 bytes sent and 0 – 9 316 bytes received per 20 s window
+
+> **Note:** the bandwidth data is **simulated** by the ESP32 (synthetic requests with random traffic spikes), not measured from real network traffic.
+
+### Known issues
+
+- **Passage sensor fault (IDs ~99 – 1000):** between 2026-08-26 22:46 and 2026-08-27 00:00 the ultrasonic sensor got stuck reading ~6.3 cm, producing ~900 false passages in about 70 minutes. Only ~130 rows in `passagens.csv` are real passages. These rows are kept on purpose as an example of a sensor malfunction for the anomaly detection service.
+- The `created_at` timestamps are set by the database on insert, not by the ESP32.
+
+## Status
+
+- [x] ESP32 firmware (temperature/humidity, passages, simulated bandwidth)
+- [x] PHP API (insert and query)
+- [x] Dataset collected
+- [ ] Database schema (`schema.sql`)
+- [ ] Python anomaly detection service
+- [ ] Web dashboard (Chart.js)
+- [ ] Setup instructions
